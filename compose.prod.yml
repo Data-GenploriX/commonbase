@@ -2,7 +2,9 @@
 #
 # All secrets and immutable image references are supplied by the deployment
 # environment (never commit a real .env):
-#   COMMONBASE_BACKEND_IMAGE, COMMONBASE_WEB_IMAGE   e.g. ghcr.io/<owner>/commonbase-backend@sha256:<digest>
+#   COMMONBASE_BACKEND_IMAGE, COMMONBASE_WEB_IMAGE   e.g.
+#     ghcr.io/<owner>/commonbase/backend@sha256:<digest>
+#     ghcr.io/<owner>/commonbase/web@sha256:<digest>
 #   POSTGRES_PASSWORD (migration owner), COMMONBASE_APP_DB_PASSWORD (runtime role),
 #   COMMONBASE_SECURITY_JWT_SECRET,
 #   COMMONBASE_SECURITY_BOOTSTRAP_USERNAME/PASSWORD,

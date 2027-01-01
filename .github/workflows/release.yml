@@ -110,6 +110,28 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Record release jar checksum
+        run: |
+          set -euo pipefail
+          JAR="$(find commonbase-app/target -maxdepth 1 -name 'commonbase-app-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print -quit)"
+          test -n "$JAR"
+          hash="$(sha256sum "$JAR" | awk '{print $1}')"
+          size="$(stat -c '%s' "$JAR")"
+          {
+            echo "jar=$(basename "$JAR")"
+            echo "sha256=$hash"
+            echo "size=$size"
+          } > release-jar-checksum.txt
+          cat release-jar-checksum.txt
+
+      - name: Upload release jar checksum
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: release-jar-checksum
+          path: release-jar-checksum.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload frontend dist
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
@@ -147,8 +169,8 @@ jobs:
         run: |
           set -euo pipefail
           owner="$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
-          echo "BACKEND_IMAGE=ghcr.io/${owner}/commonbase-backend" >> "$GITHUB_ENV"
-          echo "WEB_IMAGE=ghcr.io/${owner}/commonbase-web" >> "$GITHUB_ENV"
+          echo "BACKEND_IMAGE=ghcr.io/${owner}/commonbase/backend" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=ghcr.io/${owner}/commonbase/web" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4

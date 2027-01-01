@@ -81,8 +81,8 @@ docker build -f docker/web.Dockerfile -t commonbase-web:local \
 
 | 变量 | 说明 |
 |---|---|
-| `COMMONBASE_BACKEND_IMAGE` | 后端镜像的**不可变引用**，生产建议 `ghcr.io/<owner>/commonbase-backend@sha256:<digest>`；不要用 `:latest` |
-| `COMMONBASE_WEB_IMAGE` | 前端镜像的不可变引用，建议 `ghcr.io/<owner>/commonbase-web@sha256:<digest>` |
+| `COMMONBASE_BACKEND_IMAGE` | 后端镜像的**不可变引用**，生产建议 `ghcr.io/<owner>/commonbase/backend@sha256:<digest>`；不要用 `:latest` |
+| `COMMONBASE_WEB_IMAGE` | 前端镜像的不可变引用，建议 `ghcr.io/<owner>/commonbase/web@sha256:<digest>` |
 | `POSTGRES_PASSWORD` | 迁移 owner（`POSTGRES_USER`，默认 `commonbase`）的密码；用于 postgres 初始化、Flyway（`SPRING_FLYWAY_USER/PASSWORD`）和 `db-init`/`db-grants`。只交给迁移/DBA，不得作为 backend datasource 密码或交给应用运行环境 |
 | `COMMONBASE_APP_DB_PASSWORD` | 应用运行账号 `commonbase_app` 的密码；用于 `db-init` 设置角色密码和 backend datasource。必须与 `POSTGRES_PASSWORD` 不同；修改后需重新 `up -d`（见 4.3） |
 | `COMMONBASE_SECURITY_JWT_SECRET` | HS256 JWT 密钥，至少 32 UTF-8 字节；绝不能使用开发默认值 |
@@ -113,8 +113,8 @@ docker build -f docker/web.Dockerfile -t commonbase-web:local \
 
 ```bash
 # 由部署系统/密钥管理注入的环境文件，放在仓库外，权限仅限部署账号
-COMMONBASE_BACKEND_IMAGE=ghcr.io/<owner>/commonbase-backend@sha256:<digest>
-COMMONBASE_WEB_IMAGE=ghcr.io/<owner>/commonbase-web@sha256:<digest>
+COMMONBASE_BACKEND_IMAGE=ghcr.io/<owner>/commonbase/backend@sha256:<digest>
+COMMONBASE_WEB_IMAGE=ghcr.io/<owner>/commonbase/web@sha256:<digest>
 COMMONBASE_BACKEND_IMAGE_DIGEST=sha256:<digest>
 POSTGRES_PASSWORD=<strong-db-password>
 COMMONBASE_APP_DB_PASSWORD=<runtime-app-db-password>
@@ -356,11 +356,11 @@ git push origin v0.1.0
 
 发布 job 产出：
 
-- `ghcr.io/<owner>/commonbase-backend:v0.1.0` 与 `:sha-<full-commit>`
-- `ghcr.io/<owner>/commonbase-web:v0.1.0` 与 `:sha-<full-commit>`
+- `ghcr.io/<owner>/commonbase/backend:v0.1.0` 与 `:sha-<full-commit>`
+- `ghcr.io/<owner>/commonbase/web:v0.1.0` 与 `:sha-<full-commit>`
 - job summary 中的镜像 digest，以及 `release-image-digests` artifact（包含两份 `image@sha256:...` 引用）
 
-部署时使用 digest 引用（例如 `ghcr.io/<owner>/commonbase-backend@sha256:...`），把 digest 同时填入 `COMMONBASE_BACKEND_IMAGE_DIGEST`，再执行 `compose.prod.yml`。
+部署时使用 digest 引用（例如 `ghcr.io/<owner>/commonbase/backend@sha256:...`），把 digest 同时填入 `COMMONBASE_BACKEND_IMAGE_DIGEST`，再执行 `compose.prod.yml`。
 
 前提/注意事项：
 
