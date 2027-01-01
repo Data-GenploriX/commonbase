@@ -1,4 +1,8 @@
 version: 2
+# Version updates are paused during the initial v1.0.0 open-source launch so
+# that automated upgrade PRs do not compete with release verification.
+# After launch, raise open-pull-requests-limit (for example to 2) and keep
+# major-version updates ignored until they have been tested explicitly.
 updates:
   - package-ecosystem: maven
     directory: /
@@ -6,7 +10,7 @@ updates:
       interval: weekly
       day: monday
     target-branch: main
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(maven)"
     groups:
@@ -21,7 +25,7 @@ updates:
       interval: weekly
       day: monday
     target-branch: main
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(npm)"
     groups:
@@ -36,7 +40,7 @@ updates:
       interval: weekly
       day: monday
     target-branch: main
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(actions)"
     groups:
@@ -51,7 +55,7 @@ updates:
       interval: weekly
       day: monday
     target-branch: main
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(docker)"
     groups:
