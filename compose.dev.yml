@@ -1,0 +1,79 @@
+name: commonbase-dev
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: commonbase-dev-postgres
+    environment:
+      POSTGRES_DB: commonbase
+      POSTGRES_USER: commonbase
+      POSTGRES_PASSWORD: commonbase_dev
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - commonbase-dev-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commonbase -d commonbase"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - commonbase-dev-net
+    restart: unless-stopped
+
+  maven:
+    image: maven:3.9-eclipse-temurin-21
+    container_name: commonbase-dev-maven
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    tty: true
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/commonbase
+      SPRING_DATASOURCE_USERNAME: commonbase
+      SPRING_DATASOURCE_PASSWORD: commonbase_dev
+      # Explicit local-only profile. It loads development-only security defaults
+      # from application-dev.yml; production/shared environments must never set it
+      # and must provide COMMONBASE_SECURITY_JWT_SECRET / BOOTSTRAP_* explicitly.
+      SPRING_PROFILES_ACTIVE: dev
+    ports:
+      - "127.0.0.1:18080:18080"
+    volumes:
+      - .:/workspace
+      - commonbase-dev-m2:/root/.m2
+    networks:
+      - commonbase-dev-net
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  node:
+    image: commonbase-dev-node:24
+    build:
+      context: .
+      dockerfile: docker/dev/node.Dockerfile
+    container_name: commonbase-dev-node
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    tty: true
+    environment:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    ports:
+      - "127.0.0.1:15173:5173"
+    volumes:
+      - .:/workspace
+      - commonbase-dev-pnpm-store:/root/.local/share/pnpm/store
+    networks:
+      - commonbase-dev-net
+
+networks:
+  commonbase-dev-net:
+    name: commonbase-dev-net
+    driver: bridge
+
+volumes:
+  commonbase-dev-pgdata:
+    name: commonbase-dev-pgdata
+  commonbase-dev-m2:
+    name: commonbase-dev-m2
+  commonbase-dev-pnpm-store:
+    name: commonbase-dev-pnpm-store

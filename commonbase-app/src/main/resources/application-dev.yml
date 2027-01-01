@@ -1,0 +1,21 @@
+# Development-only defaults for local runs. compose.dev.yml sets
+# SPRING_PROFILES_ACTIVE=dev for the Maven container, so `mvn spring-boot:run`
+# and local app starts in that container keep working with these values.
+#
+# These credentials are public. Never copy them into shared or production
+# environments: real deployments must provide COMMONBASE_SECURITY_JWT_SECRET
+# and COMMONBASE_SECURITY_BOOTSTRAP_* explicitly. SecurityDefaultsGuard refuses
+# to start with these defaults outside explicit dev/test profiles, and never
+# with a production profile.
+commonbase:
+  security:
+    jwt:
+      issuer: commonbase
+      secret: commonbase-dev-only-jwt-secret-change-me-0123456789
+      ttl: 1h
+    bootstrap:
+      username: admin
+      password: admin-dev-password
+      display-name: Development Administrator
+      roles:
+        - ADMIN

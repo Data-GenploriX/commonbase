@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私下报告）/ Security vulnerability
+    url: https://github.com/Data-GenploriX/commonbase/security/advisories/new
+    about: 请勿公开披露漏洞细节；按 SECURITY.md 私下报告。
+  - name: 使用说明与部署文档 / Usage and deployment docs
+    url: https://github.com/Data-GenploriX/commonbase/blob/main/docs/usage-guide.md
+    about: 先查看使用说明、FAQ、部署文档，确认是否为预期行为或已知边界。

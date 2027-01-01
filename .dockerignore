@@ -1,0 +1,22 @@
+# Keep the build context minimal. Images copy only the prebuilt backend jar
+# (commonbase-app/target/commonbase-app-*.jar) and web/dist; source and VCS
+# metadata are not needed inside the images.
+.git
+.github
+.gitignore
+.env
+.env.*
+*.pem
+*.key
+*.log
+.dev-*.log
+AGENTS.md
+README.md
+ROADMAP.md
+docs
+_reports
+**/node_modules
+
+# Java build output: retain only packaged application jars that Dockerfiles copy.
+**/target/**
+!commonbase-app/target/commonbase-app-*.jar

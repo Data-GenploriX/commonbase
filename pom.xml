@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.4</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>io.github.datagenplorix</groupId>
+    <artifactId>commonbase</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>commonbase</name>
+    <description>Open-source general-purpose data platform.</description>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <properties>
+        <java.version>21</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <!-- GA supply-chain overrides (task-90). Spring Boot 4.1.4 manages
+             Logback 1.5.38 and Jackson 3.1.9; these versions include fixes for
+             CVE-2026-19880 / CVE-2026-104721 (Logback) and CVE-2026-142547
+             (tools.jackson.core:jackson-core / jackson-databind). Keep the
+             Boot parent unchanged; remove an override once Boot manages a
+             fixed version itself. -->
+        <logback.version>1.6.8</logback.version>
+        <jackson-bom.version>3.1.10</jackson-bom.version>
+    </properties>
+
+    <modules>
+        <module>commonbase-app</module>
+        <module>commonbase-system</module>
+        <module>commonbase-governance</module>
+        <module>commonbase-analytics</module>
+        <module>commonbase-market</module>
+        <module>commonbase-engine</module>
+        <module>commonbase-scheduler-api</module>
+        <module>commonbase-scheduler</module>
+    </modules>
+</project>

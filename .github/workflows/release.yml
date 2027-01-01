@@ -1,0 +1,233 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify tagged source and build release artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: commonbase_test
+          POSTGRES_USER: commonbase
+          POSTGRES_PASSWORD: commonbase
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U commonbase -d commonbase_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SERVER_PORT: 18080
+      # The test database is disposable and is never the runtime/prod database.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/commonbase_test
+      SPRING_DATASOURCE_USERNAME: commonbase
+      SPRING_DATASOURCE_PASSWORD: commonbase
+      # CI-only test credentials for the release verification run; no
+      # production credential is stored in this workflow. A release deployment
+      # supplies its own secrets through the deployment environment.
+      COMMONBASE_SECURITY_JWT_ISSUER: commonbase
+      COMMONBASE_SECURITY_JWT_SECRET: release-verify-only-jwt-secret-0123456789abcdef
+      COMMONBASE_SECURITY_JWT_TTL: 1h
+      COMMONBASE_SECURITY_BOOTSTRAP_USERNAME: release-verify-admin
+      COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD: release-verify-only-password
+      COMMONBASE_SECURITY_BOOTSTRAP_ROLES: ADMIN
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # Git commit/branch metadata used by build-info and /actuator/info.
+          fetch-depth: 0
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Validate tag and align Maven version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            v*) ;;
+            *)
+              echo "::error::Release tags must start with 'v'; got '$tag'"
+              exit 1
+              ;;
+          esac
+          version="${tag#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$'; then
+            echo "::error::Release tag '$tag' is not a valid vMAJOR.MINOR.PATCH[-prerelease] tag"
+            exit 1
+          fi
+          # The repository keeps 0.1.0-SNAPSHOT for local development. For a
+          # release build only, align Maven/build-info with the Git tag; never
+          # commit this generated version change. This makes build.version,
+          # the image tags and the Git tag refer to the same release.
+          mvn -B -ntp org.codehaus.mojo:versions-maven-plugin:2.21.0:set \
+            -DnewVersion="$version" -DgenerateBackupPoms=false -DprocessAllModules=true
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building release $tag (Maven version $version) from $GITHUB_SHA"
+
+      - name: Build and test backend (mvn verify)
+        run: mvn -B -ntp verify
+
+      - name: Test and build frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+
+      - name: Upload tested backend jar
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: backend-jar
+          path: commonbase-app/target/commonbase-app-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: frontend-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Build and push GHCR images
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Download tested backend jar
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: backend-jar
+          path: commonbase-app/target
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: frontend-dist
+          path: web/dist
+
+      - name: Prepare immutable image names
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "BACKEND_IMAGE=ghcr.io/${owner}/commonbase-backend" >> "$GITHUB_ENV"
+          echo "WEB_IMAGE=ghcr.io/${owner}/commonbase-web" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build and push backend image
+        id: build-backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.BACKEND_IMAGE }}:${{ github.ref_name }}
+            ${{ env.BACKEND_IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.title=commonbase-backend
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+
+      - name: Build and push web image
+        id: build-web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./docker/web.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.WEB_IMAGE }}:${{ github.ref_name }}
+            ${{ env.WEB_IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.title=commonbase-web
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            REVISION=${{ github.sha }}
+
+      - name: Publish image digests
+        env:
+          BACKEND_DIGEST: ${{ steps.build-backend.outputs.digest }}
+          WEB_DIGEST: ${{ steps.build-web.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test -n "$BACKEND_DIGEST"
+          test -n "$WEB_DIGEST"
+          cat > image-digests.txt <<EOF
+          backend_image=${BACKEND_IMAGE}@${BACKEND_DIGEST}
+          web_image=${WEB_IMAGE}@${WEB_DIGEST}
+          commit=${GITHUB_SHA}
+          tag=${GITHUB_REF_NAME}
+          EOF
+          cat image-digests.txt
+          {
+            echo "### Published images"
+            echo ""
+            echo "- backend: \`${BACKEND_IMAGE}@${BACKEND_DIGEST}\`"
+            echo "- web: \`${WEB_IMAGE}@${WEB_DIGEST}\`"
+            echo "- commit: \`${GITHUB_SHA}\`"
+            echo "- tag: \`${GITHUB_REF_NAME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release image digests
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: release-image-digests
+          path: image-digests.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,107 @@
+spring:
+  application:
+    name: commonbase
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:55432/commonbase}
+    username: ${SPRING_DATASOURCE_USERNAME:commonbase}
+    password: ${SPRING_DATASOURCE_PASSWORD:commonbase_dev}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  quartz:
+    job-store-type: jdbc
+    scheduler-name: commonbase-scheduler
+    jdbc:
+      # QRTZ_* tables are owned by Flyway (V4__scheduler.sql), never by Quartz.
+      initialize-schema: never
+    properties:
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+      org.quartz.jobStore.tablePrefix: QRTZ_
+      org.quartz.jobStore.isClustered: false
+      # Recover quickly when a trigger is removed while the scheduler thread is
+      # acquiring it (Quartz 2.5.2 dbRetryInterval defaults to 60s).
+      org.quartz.jobStore.dbRetryInterval: 5000
+      org.quartz.scheduler.instanceId: AUTO
+
+server:
+  port: 18080
+
+management:
+  info:
+    # /actuator/info is public and intentionally whitelists only build/git
+    # identity plus the info.app.* values declared below. Do not enable full
+    # git detail or arbitrary environment exposure here.
+    build:
+      enabled: true
+    git:
+      enabled: true
+      mode: simple
+    env:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+info:
+  app:
+    name: commonbase
+    # The image digest is supplied at deployment time because an image cannot
+    # contain the digest of its own pushed manifest. Release/compose callers
+    # should set COMMONBASE_IMAGE_DIGEST from the immutable image reference.
+    imageDigest: ${COMMONBASE_IMAGE_DIGEST:not-provided}
+
+commonbase:
+  security:
+    client-ip:
+      # Trusted reverse-proxy IP/CIDR list (comma-separated). Empty means the
+      # X-Forwarded-For header is never trusted: audit and login-throttle use the
+      # direct peer address. Only list proxies you control.
+      trusted-proxies: ${COMMONBASE_SECURITY_CLIENT_IP_TRUSTED_PROXIES:}
+    login:
+      # In-memory failed-login throttle (single node; no Redis). A value of 0
+      # disables that dimension. Windows start at the first failure; a
+      # successful login clears only the username+IP counter.
+      max-failures-per-user-ip: ${COMMONBASE_SECURITY_LOGIN_MAX_FAILURES_PER_USER_IP:5}
+      max-failures-per-ip: ${COMMONBASE_SECURITY_LOGIN_MAX_FAILURES_PER_IP:50}
+      window: ${COMMONBASE_SECURITY_LOGIN_WINDOW:15m}
+      max-entries: ${COMMONBASE_SECURITY_LOGIN_MAX_ENTRIES:10000}
+    jwt:
+      # No public default secret is shipped in the base configuration. Set
+      # COMMONBASE_SECURITY_JWT_SECRET (at least 32 UTF-8 bytes, used as raw
+      # bytes for HS256) or run with the explicit dev profile, which loads
+      # development-only defaults from application-dev.yml. Startup fails fast
+      # when the secret is missing or still a public development default
+      # outside dev/test profiles (see SecurityDefaultsGuard).
+      issuer: commonbase
+      secret: ${COMMONBASE_SECURITY_JWT_SECRET:}
+      ttl: 1h
+    bootstrap:
+      # First-run initialization only (when sys_user is empty). This creates
+      # the initial database administrator; after that, authentication always
+      # comes from sys_user. No public default credentials are shipped in the
+      # base configuration: set COMMONBASE_SECURITY_BOOTSTRAP_USERNAME and
+      # COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD, or use the explicit dev
+      # profile. Startup fails fast when the bootstrap username/password is
+      # missing or still a public development default outside dev/test.
+      username: ${COMMONBASE_SECURITY_BOOTSTRAP_USERNAME:}
+      password: ${COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD:}
+      display-name: ${COMMONBASE_SECURITY_BOOTSTRAP_DISPLAY_NAME:}
+      roles:
+        - ADMIN
+  governance:
+    # AES-256-GCM key for data source passwords (raw key >= 32 UTF-8 bytes,
+    # derived through SHA-256). Development-only default: the application
+    # refuses to start when a profile containing "prod" is active while this
+    # default is still in use; other environments log a prominent warning.
+    # Production/shared environments must set COMMONBASE_GOVERNANCE_CRYPTO_KEY.
+    # Never log or expose this value.
+    crypto-key: ${COMMONBASE_GOVERNANCE_CRYPTO_KEY:commonbase-dev-only-governance-crypto-key-change-me-0123456789}
+    # Maximum wait for the per-source metadata sync advisory lock; when the
+    # wait times out the sync endpoint returns 409. Spring Boot duration.
+    sync-lock-timeout: ${COMMONBASE_GOVERNANCE_SYNC_LOCK_TIMEOUT:60s}

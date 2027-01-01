@@ -1,0 +1,161 @@
+# Single-node, single-instance production topology for commonbase.
+#
+# All secrets and immutable image references are supplied by the deployment
+# environment (never commit a real .env):
+#   COMMONBASE_BACKEND_IMAGE, COMMONBASE_WEB_IMAGE   e.g. ghcr.io/<owner>/commonbase-backend@sha256:<digest>
+#   POSTGRES_PASSWORD (migration owner), COMMONBASE_APP_DB_PASSWORD (runtime role),
+#   COMMONBASE_SECURITY_JWT_SECRET,
+#   COMMONBASE_SECURITY_BOOTSTRAP_USERNAME/PASSWORD,
+#   COMMONBASE_GOVERNANCE_CRYPTO_KEY
+# See docs/development/deployment.md.
+name: ${COMPOSE_PROJECT_NAME:-commonbase-prod}
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-commonbase}
+      POSTGRES_USER: ${POSTGRES_USER:-commonbase}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the deployment environment}
+    volumes:
+      - commonbase-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-commonbase} -d ${POSTGRES_DB:-commonbase}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - commonbase-net
+
+  # One-shot: create/normalize the runtime role commonbase_app, set its
+  # password from COMMONBASE_APP_DB_PASSWORD, establish default privileges and
+  # apply least-privilege grants to objects that already exist. Runs as the
+  # migration owner before the backend starts, so an existing deployment has
+  # working runtime grants before any new backend connects. Idempotent.
+  db-init:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-commonbase}
+      PGUSER: ${POSTGRES_USER:-commonbase}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the deployment environment}
+      COMMONBASE_APP_DB_PASSWORD: ${COMMONBASE_APP_DB_PASSWORD:?set COMMONBASE_APP_DB_PASSWORD in the deployment environment}
+      HOME: /tmp
+    volumes:
+      - ./docker/db:/opt/commonbase-db:ro
+    entrypoint: ["/bin/sh", "/opt/commonbase-db/init-app-role.sh"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - commonbase-net
+
+  backend:
+    # Require an explicit immutable reference; do not fall back to :latest.
+    image: ${COMMONBASE_BACKEND_IMAGE:?set COMMONBASE_BACKEND_IMAGE to an immutable image reference}
+    restart: unless-stopped
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      # security defaults are rejected under prod; all required values must be
+      # provided explicitly below or startup fails closed.
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: ${COMMONBASE_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/commonbase}
+      # Runtime account: DML only. audit_log is SELECT+INSERT for this role;
+      # flyway_schema_history is not accessible to it.
+      SPRING_DATASOURCE_USERNAME: commonbase_app
+      SPRING_DATASOURCE_PASSWORD: ${COMMONBASE_APP_DB_PASSWORD:?set COMMONBASE_APP_DB_PASSWORD in the deployment environment}
+      # Flyway migrates with the owner account, never with the runtime account.
+      SPRING_FLYWAY_URL: ${COMMONBASE_DATASOURCE_URL:-jdbc:postgresql://postgres:5432/commonbase}
+      SPRING_FLYWAY_USER: ${POSTGRES_USER:-commonbase}
+      SPRING_FLYWAY_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the deployment environment}
+      COMMONBASE_SECURITY_JWT_ISSUER: ${COMMONBASE_SECURITY_JWT_ISSUER:-commonbase}
+      COMMONBASE_SECURITY_JWT_SECRET: ${COMMONBASE_SECURITY_JWT_SECRET:?set COMMONBASE_SECURITY_JWT_SECRET in the deployment environment}
+      COMMONBASE_SECURITY_BOOTSTRAP_USERNAME: ${COMMONBASE_SECURITY_BOOTSTRAP_USERNAME:?set COMMONBASE_SECURITY_BOOTSTRAP_USERNAME in the deployment environment}
+      COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD: ${COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD:?set COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD in the deployment environment}
+      COMMONBASE_SECURITY_BOOTSTRAP_ROLES: ${COMMONBASE_SECURITY_BOOTSTRAP_ROLES:-ADMIN}
+      COMMONBASE_GOVERNANCE_CRYPTO_KEY: ${COMMONBASE_GOVERNANCE_CRYPTO_KEY:?set COMMONBASE_GOVERNANCE_CRYPTO_KEY in the deployment environment}
+      # Runtime-injected immutable backend manifest digest for /actuator/info.
+      COMMONBASE_IMAGE_DIGEST: ${COMMONBASE_BACKEND_IMAGE_DIGEST:-not-provided}
+      # The web container is the reverse proxy. Set this to its trusted
+      # container IP/CIDR (not a broad range) to make audit/login-throttle use
+      # X-Forwarded-For client addresses; empty keeps the direct peer address.
+      COMMONBASE_SECURITY_CLIENT_IP_TRUSTED_PROXIES: ${COMMONBASE_SECURITY_CLIENT_IP_TRUSTED_PROXIES:-}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - commonbase-net
+
+  # One-shot: after Flyway (as owner) has created/upgraded the schema and the
+  # backend is healthy, re-assert the runtime least-privilege grants. The web
+  # ingress waits for this to complete, so audit_log is tightened and
+  # flyway_schema_history is revoked before any external traffic is served.
+  db-grants:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    restart: "no"
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-commonbase}
+      PGUSER: ${POSTGRES_USER:-commonbase}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the deployment environment}
+      HOME: /tmp
+    volumes:
+      - ./docker/db:/opt/commonbase-db:ro
+    entrypoint: ["/bin/sh", "/opt/commonbase-db/apply-app-grants.sh"]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - commonbase-net
+
+  web:
+    image: ${COMMONBASE_WEB_IMAGE:?set COMMONBASE_WEB_IMAGE to an immutable image reference}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      db-grants:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${COMMONBASE_WEB_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - commonbase-net
+
+# v1 is single-node/single-instance. Do not scale backend to replicas > 1:
+# Quartz cluster, engine-worker and multi-node recovery belong to Phase 9.
+volumes:
+  commonbase-pgdata:
+
+networks:
+  commonbase-net:

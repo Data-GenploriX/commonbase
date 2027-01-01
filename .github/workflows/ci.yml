@@ -1,0 +1,285 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# All actions are pinned to full 40-character commit SHAs, using the same pins
+# as release.yml. Update the SHA and version comment together after review.
+
+jobs:
+  backend-test:
+    name: Backend tests (Java 21, Maven, PostgreSQL 16, no Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: commonbase_test
+          POSTGRES_USER: commonbase
+          POSTGRES_PASSWORD: commonbase
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U commonbase -d commonbase_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The application listens on 18080 (see application.yml); make it explicit for CI.
+      SERVER_PORT: 18080
+      # Ephemeral PostgreSQL service container started above. Tests must use a
+      # dedicated test database; TestDatabaseGuard rejects the dev commonbase
+      # database and any database outside commonbase_test / commonbase_*_test /
+      # commonbase_v1_*.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/commonbase_test
+      SPRING_DATASOURCE_USERNAME: commonbase
+      SPRING_DATASOURCE_PASSWORD: commonbase
+      # CI-only security values; never use these in a real deployment.
+      # They follow Spring Boot relaxed binding for commonbase.security.*
+      # (jwt.issuer, jwt.secret, jwt.ttl, bootstrap.username, bootstrap.password, bootstrap.roles).
+      COMMONBASE_SECURITY_JWT_ISSUER: commonbase
+      COMMONBASE_SECURITY_JWT_SECRET: ci-only-commonbase-jwt-secret-0123456789abcdef
+      COMMONBASE_SECURITY_JWT_TTL: 1h
+      COMMONBASE_SECURITY_BOOTSTRAP_USERNAME: ci-admin
+      COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD: ci-only-password
+      COMMONBASE_SECURITY_BOOTSTRAP_ROLES: ADMIN
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test (mvn verify)
+        run: mvn -B -ntp verify
+
+      - name: Reject public development credentials outside dev/test
+        run: |
+          set -euo pipefail
+          JAR="commonbase-app/target/commonbase-app-0.1.0-SNAPSHOT.jar"
+          test -f "$JAR"
+
+          # Negative startup gate: with no dev/test profile, the public
+          # development defaults must fail fast instead of starting. The
+          # values below are deliberately the public defaults from
+          # application-dev.yml; this step never starts a usable server. Allow
+          # a generous boot budget (the backend-smoke job gets 240s)
+          # so a slow runner cannot turn a correct failure into a timeout;
+          # a broken gate is still caught because the log check below fails.
+          set +e
+          env -u SPRING_PROFILES_ACTIVE \
+            COMMONBASE_SECURITY_JWT_SECRET="commonbase-dev-only-jwt-secret-change-me-0123456789" \
+            COMMONBASE_SECURITY_BOOTSTRAP_USERNAME="admin" \
+            COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD="admin-dev-password" \
+            timeout 240s java -jar "$JAR" > insecure-defaults.log 2>&1
+          STATUS=$?
+          set -e
+
+          if [ "$STATUS" -eq 0 ]; then
+            echo "::error::Application started with public development credentials outside dev/test"
+            cat insecure-defaults.log
+            exit 1
+          fi
+          if ! grep -q "public development default" insecure-defaults.log; then
+            echo "::error::Application exited (status $STATUS), but not because of the security startup gate"
+            cat insecure-defaults.log
+            exit 1
+          fi
+          echo "Security startup gate rejected public development credentials (exit $STATUS)."
+
+      - name: Upload tested application jar
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: backend-jar
+          path: commonbase-app/target/commonbase-app-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload failure logs and test reports
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: backend-test-failure-logs
+          path: |
+            insecure-defaults.log
+            commonbase-app/target/surefire-reports/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  backend-smoke:
+    name: Backend fresh-DB smoke (health, login, ADMIN, info)
+    needs: backend-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: commonbase_smoke
+          POSTGRES_USER: commonbase
+          POSTGRES_PASSWORD: commonbase
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U commonbase -d commonbase_smoke"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SERVER_PORT: 18080
+      # This job starts the same tested jar on a brand-new database. It must
+      # not inherit test data or the test bootstrap admin from backend-test.
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/commonbase_smoke
+      SPRING_DATASOURCE_USERNAME: commonbase
+      SPRING_DATASOURCE_PASSWORD: commonbase
+      # Smoke-only, non-default credentials/keys; never reuse in a deployment.
+      # prod profile makes SecurityDefaultsGuard and GovernanceCryptoKeyGuard
+      # reject public development defaults.
+      COMMONBASE_SECURITY_JWT_ISSUER: commonbase
+      COMMONBASE_SECURITY_JWT_SECRET: smoke-only-commonbase-jwt-secret-0123456789abcdef
+      COMMONBASE_SECURITY_JWT_TTL: 1h
+      COMMONBASE_SECURITY_BOOTSTRAP_USERNAME: smoke-admin
+      COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD: smoke-only-password
+      COMMONBASE_SECURITY_BOOTSTRAP_ROLES: ADMIN
+      COMMONBASE_GOVERNANCE_CRYPTO_KEY: smoke-only-commonbase-governance-crypto-key-0123456789
+
+    steps:
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Download tested application jar
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: backend-jar
+          path: artifact
+
+      - name: Start on fresh DB; verify health, login, ADMIN and info
+        run: |
+          set -euo pipefail
+          JAR="$(find artifact -maxdepth 2 -name 'commonbase-app-*.jar' -print -quit)"
+          test -n "$JAR"
+          java -jar "$JAR" > smoke.log 2>&1 &
+          APP_PID=$!
+          trap 'kill "$APP_PID" 2>/dev/null || true' EXIT
+          BASE_URL="http://127.0.0.1:18080"
+          fail() {
+            echo "::error::$1"
+            if [ -f smoke.log ]; then cat smoke.log; fi
+            exit 1
+          }
+
+          # No Redis service, container or configuration is provided here. The
+          # application must start, migrate the empty database, and become
+          # healthy with PostgreSQL only.
+          HEALTH_UP=0
+          for attempt in $(seq 1 120); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              fail "Application exited before becoming healthy"
+            fi
+            if body="$(curl -fsS --connect-timeout 2 --max-time 5 "$BASE_URL/actuator/health" 2>/dev/null)"; then
+              echo "Health response (attempt $attempt): $body"
+              if printf '%s' "$body" | jq -e '.status == "UP"' >/dev/null 2>&1; then
+                HEALTH_UP=1
+                break
+              fi
+            fi
+            sleep 2
+          done
+          if [ "$HEALTH_UP" -ne 1 ]; then
+            fail "Timed out waiting for $BASE_URL/actuator/health"
+          fi
+          echo "Fresh database health is UP."
+
+          LOGIN_PAYLOAD="$(jq -nc --arg u "$COMMONBASE_SECURITY_BOOTSTRAP_USERNAME" --arg p "$COMMONBASE_SECURITY_BOOTSTRAP_PASSWORD" '{username: $u, password: $p}')"
+          LOGIN_RESPONSE="$(curl -fsS -X POST "$BASE_URL/api/v1/auth/login" -H 'Content-Type: application/json' --data-binary "$LOGIN_PAYLOAD")" \
+            || fail "Login request failed"
+          printf '%s' "$LOGIN_RESPONSE" | jq -e '.token | type == "string" and length > 0' >/dev/null \
+            || fail "Login response did not contain a token"
+          TOKEN="$(printf '%s' "$LOGIN_RESPONSE" | jq -r '.token')"
+
+          ME_RESPONSE="$(curl -fsS -H "Authorization: Bearer ${TOKEN}" "$BASE_URL/api/v1/auth/me")" \
+            || fail "/api/v1/auth/me request failed"
+          printf '%s' "$ME_RESPONSE" | jq -e \
+            --arg username "$COMMONBASE_SECURITY_BOOTSTRAP_USERNAME" \
+            '.username == $username and ((.roles // []) | index("ADMIN") != null)' >/dev/null \
+            || fail "/me did not return the freshly bootstrapped ADMIN user"
+          echo "Fresh-database bootstrap login and ADMIN /me verified."
+
+          INFO_RESPONSE="$(curl -fsS "$BASE_URL/actuator/info")" \
+            || fail "/actuator/info request failed"
+          printf '%s' "$INFO_RESPONSE" | jq -e 'type == "object"' >/dev/null \
+            || fail "/actuator/info did not return a JSON object"
+          echo "Fresh smoke passed: health UP, login OK, /me ADMIN, /actuator/info reachable."
+          echo "/actuator/info response: $INFO_RESPONSE"
+
+      - name: Upload smoke log on failure
+        if: failure()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: backend-smoke-log
+          path: smoke.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  frontend:
+    name: Frontend (Node 24, npm audit + test + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Registry is pinned by web/.npmrc (npmmirror), so npm ci works without extra config.
+      - name: Install dependencies
+        run: npm ci
+
+      # Installation keeps using the npmmirror registry pinned in web/.npmrc, but
+      # npm audit needs the public advisory API. audit=false in .npmrc only
+      # disables the audit that `npm ci` would otherwise run; this explicit
+      # command overrides the registry for the advisory request. High/critical
+      # advisories fail the job; lower severities are still printed for review.
+      - name: Audit dependencies (official npm registry)
+        run: npm audit --registry=https://registry.npmjs.org --audit-level=high
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: frontend-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 7
