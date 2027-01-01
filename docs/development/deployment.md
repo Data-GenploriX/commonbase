@@ -364,7 +364,7 @@ git push origin v0.1.0
 
 前提/注意事项：
 
-- 仓库 Actions 必须允许 `packages: write`；本仓库 v1.0.0 的镜像包已由 Release #2 推送。若 GHCR package 为私有，部署主机需用有 `read:packages` 权限的 token 登录 `ghcr.io`，或在包设置中将其设为 Public。
+- 仓库 Actions 必须允许 `packages: write`；本仓库 v1.0.0 的镜像包已由 Release #2 推送。发布时组织为 GitHub Free 计划、Packages 的 Public 选项不可用，因此两个包为私有：部署主机需用有 `read:packages` 权限的 token 登录 `ghcr.io`；也可从源码自行构建。若后续组织计划/包可见性调整，可在包设置中将其设为 Public。
 - 该 workflow 的 actions 全部按 40 位 commit SHA 固定；更新 action 版本需要人工审查和更新 SHA。
 - 公开仓库 v1.0.0 已由 tag `v1.0.0` 的 Release #2 在 GitHub Actions 中完成验证、构建并推送仓库作用域 GHCR 镜像（verify 17/17、publish 17/17，digest 见发布说明）。本机没有 `read:packages` 凭据，未用 `docker pull` 复核；发布事实以 Actions 成功运行与 digest 产物为准。
 - 当前发布只构建 `linux/amd64`，未做镜像签名、SBOM、provenance attestation；如合规要求需要另行接入。生产发布还应固定 `POSTGRES_IMAGE` digest。
