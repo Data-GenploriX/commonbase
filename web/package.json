@@ -23,7 +23,7 @@
     "echarts": "^6.1.0",
     "element-plus": "^2.14.10",
     "vue": "^3.5.48",
-    "vue-router": "^4.6.5"
+    "vue-router": "^5.7.7"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
