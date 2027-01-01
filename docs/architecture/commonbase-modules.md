@@ -60,7 +60,7 @@ commonbase 采用**模块化单体**：默认一个 Spring Boot 进程 + Postgre
 - H1 运行时 `QuartzSingleNodeGuard` 拒绝 `org.quartz.jobStore.isClustered=true`（启动 fail-fast）；但不能阻止多个独立进程，单实例部署约束不变
 - JWT 认证；Redis 可选，默认不装
 - 无 ZooKeeper / MQ 也能运行
-- 单节点生产镜像/Compose、`/actuator/info` 版本追溯与发布流程见 [`deployment.md`](../development/deployment.md)（H2 本地镜像冒烟 PASS；GA 收尾：DB 运行账号最小权限、依赖/镜像 SCA 复扫与许可一致、notices 入制品、最终 GA 镜像 prod 冒烟 PASS；GHCR 由 tag `v1.0.0` 的 release workflow 发布，私有归档阶段的 Release #1 成功（digest 见发布说明））；Hive/Spark/Impala 外部驱动见 [`external-jdbc-drivers.md`](../development/external-jdbc-drivers.md)（默认不打包驱动；真实 Spark2.4.8/3.4.4、Hive4.0.1、Impala4.5.3 已验收；Spark3.5/4、Kerberos/SSL、非 default schema 未测）
+- 单节点生产镜像/Compose、`/actuator/info` 版本追溯与发布流程见 [`deployment.md`](../development/deployment.md)（H2 本地镜像冒烟 PASS；GA 收尾：DB 运行账号最小权限、依赖/镜像 SCA 复扫与许可一致、notices 入制品、最终 GA 镜像 prod 冒烟 PASS；GHCR 由 tag `v1.0.0` 的 release workflow 发布；公开仓库 Release #2 成功（镜像与 digest 见发布说明），私有归档阶段的 Release #1 保留为历史记录）；Hive/Spark/Impala 外部驱动见 [`external-jdbc-drivers.md`](../development/external-jdbc-drivers.md)（默认不打包驱动；真实 Spark2.4.8/3.4.4、Hive4.0.1、Impala4.5.3 已验收；Spark3.5/4、Kerberos/SSL、非 default schema 未测）
 - **v1 仅此形态：单节点单实例；不要启动多实例**
 
 ### Phase 9 规划：集群 / 远程执行（未开工，v1 不可用）

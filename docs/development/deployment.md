@@ -364,9 +364,9 @@ git push origin v0.1.0
 
 前提/注意事项：
 
-- 仓库 Actions 必须允许 `packages: write`；若 GHCR package 为私有，部署主机需用有 `read:packages` 权限的 token 登录 `ghcr.io`。
+- 仓库 Actions 必须允许 `packages: write`；本仓库 v1.0.0 的镜像包已由 Release #2 推送。若 GHCR package 为私有，部署主机需用有 `read:packages` 权限的 token 登录 `ghcr.io`，或在包设置中将其设为 Public。
 - 该 workflow 的 actions 全部按 40 位 commit SHA 固定；更新 action 版本需要人工审查和更新 SHA。
-- 本环境没有 GitHub/GHCR 凭据，无法在本机实际执行 tag 发布和 GHCR 推送；已做 YAML、action SHA、shell 语法和本地同源构建/镜像冒烟，发布链路真实运行须在 GitHub Actions 中完成。首次发布后应在 GitHub 上确认 digest、镜像标签与 `/actuator/info` 一致。
+- 公开仓库 v1.0.0 已由 tag `v1.0.0` 的 Release #2 在 GitHub Actions 中完成验证、构建并推送仓库作用域 GHCR 镜像（verify 17/17、publish 17/17，digest 见发布说明）。本机没有 `read:packages` 凭据，未用 `docker pull` 复核；发布事实以 Actions 成功运行与 digest 产物为准。
 - 当前发布只构建 `linux/amd64`，未做镜像签名、SBOM、provenance attestation；如合规要求需要另行接入。生产发布还应固定 `POSTGRES_IMAGE` digest。
 - `release.yml` 会在推送镜像前运行源码测试与构建，但不会在推送前启动新镜像做容器冒烟；本地/交付环境验证通过后，首次正式发布仍建议先在 test 环境用最终 digest 镜像按第 7 节步骤完成冒烟。
 
@@ -378,6 +378,7 @@ git push origin v0.1.0
 - **LICENSE / 第三方声明**：根 `LICENSE` 为 Apache-2.0；根 `pom.xml` 的 `<licenses>` 与 `web/package.json` 的 `"license": "Apache-2.0"` 保留，镜像 OCI label 同样标注 Apache-2.0。`THIRD-PARTY-NOTICES.md` 由 `scripts/generate-third-party-notices.py` 基于**实际构建的 fat jar**、SCA `licenses.csv` 和 `web/package-lock.json` 生成：103 个 jar = 7 个自有 commonbase 模块（`io.github.datagenplorix:*`，按项目 Apache-2.0，版本随发布 tag，不列入第三方表）+ 96 个第三方 Maven 组件（group:artifact:version、声明许可证、jar 内 LICENSE/NOTICE 路径或链接）、50 个前端生产 npm 包，并对 7 个 copyleft 组件（Logback EPL-2.0/LGPL-2.1 双许可、MySQL Connector/J GPL-2.0 + Universal FOSS Exception、Jakarta API 的 EPL/GPL+CPE/EDL 双许可、AspectJ EPL-2.0）列出义务说明。位置：fat jar 根 `META-INF/LICENSE`、`META-INF/THIRD-PARTY-NOTICES.md`；backend 镜像 `/app/licenses/`；web 镜像 `/usr/share/nginx/html/licenses/`（HTTP `/licenses/`，不影响 `/healthz` 和 SPA 回退）。嵌套第三方 jar 保留其原始 LICENSE/NOTICE。**最终 clean verify 后若 jar 变化，必须用最终 jar 重新运行生成脚本、核对无旧版本，并重建镜像**；本文件是工程合规汇总，不代替法律审查；基础 OS 包未逐项列入（需要完整 OS 清单时另行生成 SBOM）。
 - **npm registry 与 audit**：`web/.npmrc` 保留安装镜像 `registry.npmmirror.com` 和 `audit=false`（避免 `npm ci` 自动审计走镜像的漏洞接口而失败/产生噪音）。CI 的 `frontend` job 在 `npm ci` 后显式执行 `npm audit --registry=https://registry.npmjs.org --audit-level=high`，对官方 registry 的漏洞 API 审计；high/critical 漏洞会使 job 失败，低等级漏洞仍会打印供审查。本地 Node 24/npm 11.13.0 实测该命令成功且当前 0 漏洞；在临时副本中带 license 改动的 `npm ci` 也通过。
 - **未纳入 v1.0.0 或由发布记录补充**：GitHub Actions CI 已实际运行成功（私有归档阶段的 CI #16（main）三 job 通过）；`v1.0.0` tag 触发的 release workflow（含 npm audit 网络、GHCR 构建推送）已在私有归档阶段的 Release #1 成功（verify 15/15、publish 17/17；digest 见发布说明）；Maven wrapper、Node 基础镜像非 root/多架构、依赖锁定/校验和、SBOM/签名/OS 许可证清单尚未纳入。Trivy 0.71.2 早于 0.77（本环境 0.77 下载包不完整），DB 为 2026-12-31 快照，只扫 OS 包（未启用 Trivy Java DB）；`apk upgrade` 在构建时解析 Alpine 3.24 当前补丁版本（未做 APKINDEX 快照固定），重建后应重扫并记录。`commonbase-web:sca-test`/`commonbase-backend:sca-test` 为修复阶段本地镜像；最终 `v1.0.0` 发布须在最终干净提交上重建 jar 与镜像（由发布流程/发布记录执行），并重新生成 notices、复扫与核对 licenses/healthcheck。OSV 与 vendor feed 不能保证覆盖所有历史/未来公告；发布时应按 SCA 报告复核。
+- **公开仓库发布（2027-01-01）**：公开仓库 Release #2（run `53108569897`）成功，verify 17/17、publish 17/17；GHCR 使用仓库作用域镜像名，镜像 digest 与 jar 校验值见 [v1.0.0 发布说明](../releases/v1.0.0.md) 4.1 节；CI #26（main）与 CI #27（tag）通过。
 
 ## 7. 本地/发布前冒烟
 

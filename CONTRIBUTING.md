@@ -76,7 +76,7 @@ docker compose -f compose.dev.yml exec -T node sh -lc 'cd /workspace/web && npm 
 
 ## 7. 开源历史说明
 
-本公开仓库自 `v1.0.0` 起以干净历史导入（初始提交即 `v1.0.0` tag 所指向的提交）。文档中提到的部分早期阶段 commit 短哈希（例如 `c2de13b`、`8423e76`）、`commonbase-v1-*` 验收记录文件名、旧 Release/CI 编号、镜像 digest 与制品哈希来自开源前的私有开发历史，仅作为阶段溯源标识保留；这些提交和记录不在公开仓库历史中。当前版本的 commit、GHCR 镜像 digest 与 CI/Release 记录以本仓库的 GitHub Release 与 Actions 为准。
+本公开仓库从 `v1.0.0` 代码树生成的干净根提交导入（不包含旧私有仓库历史）；`v1.0.0` 最终 tag 指向在其上包含发布修正与文档回填的提交。文档中提到的部分早期阶段 commit 短哈希（例如 `c2de13b`、`8423e76`）、`commonbase-v1-*` 验收记录文件名、旧 Release/CI 编号、镜像 digest 与制品哈希来自开源前的私有开发历史，仅作为阶段溯源标识保留；这些提交和记录不在公开仓库历史中。当前版本的 commit、GHCR 镜像 digest 与 CI/Release 记录以本仓库的 GitHub Release 与 Actions 为准。
 
 ## 8. 许可证
 
