@@ -8,7 +8,7 @@
 # built before this image and copied as-is; the image does not compile code.
 # The base image digest and this repository's commit are the production
 # traceability anchors. Keep the tag and digest together when updating.
-FROM eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f
+FROM eclipse-temurin:25-jre-jammy@sha256:61902da0fe68cdaaf5f17c467b2caefad3fe5c82c8de7bc5a994b6d3cb32c9d0
 
 ARG VERSION=0.1.0-SNAPSHOT
 ARG REVISION=unknown
